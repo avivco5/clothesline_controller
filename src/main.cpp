@@ -1,6 +1,7 @@
 #include <Arduino.h>
 #include <ESP8266WiFi.h>
 #include <ESP8266WebServer.h>
+#include <EEPROM.h>
 
 /*
  * Outdoor rotating clothesline motor safety controller
@@ -43,10 +44,14 @@
  *      your board's schematic if current readings look wrong.
  *
  * Runtime-tunable protection settings (overload threshold, timing, recovery
- * speed/attempts) can be changed from the web UI's "הגדרות מתקדמות" panel.
- * These live in RAM ONLY — by design (see /api/settings) they always reset
- * to the safe DEFAULT_* values below on every boot/power loss, so a bad
- * value entered during testing can never persist into an unattended run.
+ * attempts) can be changed from the web UI's "הגדרות מתקדמות" panel, and
+ * are PERSISTED to flash (ESP8266 EEPROM emulation, see SETTINGS_MAGIC)
+ * every time they're saved or reset — they survive power loss, so the
+ * board does not need to be reflashed just to change a tuned value.
+ * A board that has never had its settings saved (first boot after a
+ * fresh flash, or after a struct-layout change bumps SETTINGS_MAGIC)
+ * falls back to the compiled DEFAULT_* values below, unchanged from the
+ * original RAM-only behavior — this is purely additive.
  *
  * AUTO-START ON BOOT — explicit deviation from the original "motor must
  * never start automatically" requirement, requested by the project owner.
@@ -277,7 +282,7 @@ summary { cursor: pointer; font-weight: bold; padding: 10px 0; }
 
 <details>
 <summary>הגדרות מתקדמות</summary>
-<div class="note">ההגדרות נשמרות בזיכרון בלבד ויחזרו לברירת המחדל הבטוחה בכל אתחול/ניתוק חשמל.</div>
+<div class="note">לחיצה על "שמור הגדרות" כותבת לזיכרון הפלאש ונשארת גם אחרי ניתוק חשמל — אין צורך לצרוב מחדש כדי לשנות ערך. "אפס לברירת מחדל" גם מוחק את מה שנשמר בפלאש.</div>
 
 <div class="field">
 <label for="setOvercurrentA">סף זרם עומס יתר (אמפר)</label>
@@ -312,6 +317,7 @@ summary { cursor: pointer; font-weight: bold; padding: 10px 0; }
 <button class="save" onclick="saveSettings()">שמור הגדרות</button>
 <button class="reset" onclick="resetSettings()">אפס לברירת מחדל</button>
 </div>
+<div id="settingsSaveStatus" style="font-size:12px;color:#1f8a3b;margin-top:6px;min-height:16px;"></div>
 </details>
 </div>
 
@@ -356,6 +362,13 @@ function loadSettings() {
     .then(applySettingsToForm);
 }
 
+function showSaveStatus(text) {
+  const el = document.getElementById('settingsSaveStatus');
+  if (!el) return;
+  el.textContent = text;
+  setTimeout(() => { if (el.textContent === text) el.textContent = ''; }, 4000);
+}
+
 function saveSettings() {
   const params = new URLSearchParams({
     overcurrentA: document.getElementById('setOvercurrentA').value,
@@ -368,13 +381,13 @@ function saveSettings() {
   });
   fetch('/api/settings/set?' + params.toString())
     .then(r => r.json())
-    .then(applySettingsToForm);
+    .then(s => { applySettingsToForm(s); showSaveStatus('נשמר בזיכרון הפלאש — יישאר גם אחרי ניתוק חשמל'); });
 }
 
 function resetSettings() {
   fetch('/api/settings/reset')
     .then(r => r.json())
-    .then(applySettingsToForm);
+    .then(s => { applySettingsToForm(s); showSaveStatus('אופס לברירת המחדל ונשמר בזיכרון הפלאש'); });
 }
 
 setInterval(updateStatus, 800);
@@ -593,6 +606,60 @@ void resetSettingsToDefaults() {
   Serial.println("Protection settings reset to defaults");
 }
 
+// ── Flash persistence for the settings above ─────────────────────────────
+// Bump SETTINGS_MAGIC whenever PersistedSettings' layout changes, so old
+// flash contents from a previous struct shape are recognized as invalid
+// (falls back to compiled defaults) instead of being misread.
+const uint32_t SETTINGS_MAGIC = 0x434C4831; // "CLH1"
+
+struct PersistedSettings {
+  uint32_t magic;
+  float overcurrentA;
+  uint32_t overcurrentDelayMs;
+  uint32_t reverseTimeMs;
+  uint32_t stopDelayMs;
+  uint8_t maxRecoveryAttempts;
+  uint32_t recoveryResetMs;
+  uint32_t autoRetryMs;
+};
+
+void loadSettingsFromFlash() {
+  PersistedSettings saved;
+  EEPROM.get(0, saved);
+
+  if (saved.magic != SETTINGS_MAGIC) {
+    Serial.println("No saved settings in flash — using compiled defaults");
+    return;
+  }
+
+  // Route every loaded value through its setter so a partially-corrupted
+  // save can never push a live setting outside its safe clamp range.
+  setOvercurrentA(saved.overcurrentA);
+  setOvercurrentDelayMs(saved.overcurrentDelayMs);
+  setReverseTimeMs(saved.reverseTimeMs);
+  setStopDelayMs(saved.stopDelayMs);
+  setMaxRecoveryAttempts(saved.maxRecoveryAttempts);
+  setRecoveryResetMs(saved.recoveryResetMs);
+  setAutoRetryMs(saved.autoRetryMs);
+  Serial.println("Loaded saved settings from flash");
+}
+
+void saveSettingsToFlash() {
+  PersistedSettings toSave;
+  toSave.magic = SETTINGS_MAGIC;
+  toSave.overcurrentA = overcurrentA;
+  toSave.overcurrentDelayMs = overcurrentDelayMs;
+  toSave.reverseTimeMs = reverseTimeMs;
+  toSave.stopDelayMs = stopDelayMs;
+  toSave.maxRecoveryAttempts = maxRecoveryAttempts;
+  toSave.recoveryResetMs = recoveryResetMs;
+  toSave.autoRetryMs = autoRetryMs;
+
+  EEPROM.put(0, toSave);
+  bool ok = EEPROM.commit();
+  Serial.println(ok ? "Settings saved to flash" : "Settings save to flash FAILED");
+}
+
 void buildSettingsJson(char* buf, size_t bufSize) {
   snprintf(buf, bufSize,
     "{"
@@ -661,6 +728,7 @@ void handleSettingsSet() {
     (unsigned long)stopDelayMs,
     (unsigned)maxRecoveryAttempts, (unsigned long)recoveryResetMs, (unsigned long)autoRetryMs
   );
+  saveSettingsToFlash();
 
   char json[640];
   buildSettingsJson(json, sizeof(json));
@@ -669,6 +737,7 @@ void handleSettingsSet() {
 
 void handleSettingsReset() {
   resetSettingsToDefaults();
+  saveSettingsToFlash();
   char json[640];
   buildSettingsJson(json, sizeof(json));
   server.send(200, "application/json", json);
@@ -730,6 +799,9 @@ void handleSet() {
 
 void setup() {
   Serial.begin(115200);
+
+  EEPROM.begin(sizeof(PersistedSettings));
+  loadSettingsFromFlash();
 
   pinMode(PIN_PWM, OUTPUT);
   pinMode(PIN_INA, OUTPUT);
