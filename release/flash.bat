@@ -26,7 +26,7 @@ if not exist "firmware.bin" (
 echo ================================================
 echo  Flashing Clothesline-Control firmware to %PORT%
 echo ================================================
-esptool --chip esp8266 --port %PORT% --baud 460800 write_flash 0x0 firmware.bin
+esptool --chip esp8266 --port %PORT% --baud 460800 write_flash --erase-all 0x0 firmware.bin
 if errorlevel 1 (
     echo.
     echo [FAILED] Flashing failed -- see errors above.

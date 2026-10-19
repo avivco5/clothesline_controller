@@ -125,8 +125,14 @@ pio device monitor --port COM4 --baud 115200   # צפייה בפלט הסירי�
 מתיקיית [`docs/`](docs/), צורב דרך Web Serial API באמצעות
 `docs/clothesline-flasher-bundle.min.js` — חבילה עצמאית שבנינו סביב
 [esptool-js](https://github.com/espressif/esptool-js) (Transport + ESPLoader,
-`writeFlash` בכתובת `0x0`, ללא manifest.json). `docs/fw-data.js` מכיל את
-הקושחה כ-base64, מוטמעת ישירות בדף.
+`writeFlash` בכתובת `0x0`, ללא manifest.json). לפני הצריבה כל הפלאש נמחק
+(`eraseAll: true` — גם קושחה ישנה וגם הגדרות שנשמרו בממשק), ואחריה הפלאש
+נקרא בחזרה ומאומת מול MD5 של הקובץ; אי-התאמה מוצגת כשגיאה. `docs/fw-data.js`
+מכיל את הקושחה כ-base64 ואת מספר הגרסה (`FW_VERSION`), והדף טוען אותו עם
+פרמטר נגד מטמון כך שהדפדפן תמיד מקבל את הקושחה העדכנית.
+
+**גרסת קושחה:** `FW_VERSION` בראש `src/main.cpp` מוצג בממשק הבקר ("גרסת קושחה")
+ובפלט הסיריאלי בעלייה — כך אפשר לבדוק איזו גרסה רצה בפועל על הלוח.
 
 **למה GitHub Pages ולא Claude Artifact:** נוסה קודם כ-Artifact ונכשל — קלוד
 עוטף כל Artifact ב-iframe שחוסם את הרשאת ה-`serial` (Permissions Policy),
@@ -147,9 +153,11 @@ pio device monitor --port COM4 --baud 115200   # צפייה בפלט הסירי�
 
 ```bash
 cd Clothesline-Control
+# קודם לעדכן את FW_VERSION ב-src/main.cpp, ואז אותו ערך כאן:
+V=2026-10-19
 pio run
 cp .pio/build/nodemcuv2/firmware.bin release/firmware.bin
-{ printf 'const FW_BASE64 = "'; base64 -w0 release/firmware.bin; printf '";\n'; } > docs/fw-data.js
+{ printf 'const FW_VERSION = "%s";\nconst FW_BASE64 = "' "$V"; base64 -w0 release/firmware.bin; printf '";\n'; } > docs/fw-data.js
 git add release/firmware.bin docs/fw-data.js
 git commit -m "Update firmware" && git push   # Pages מתעדכן אוטומטית תוך דקה-שתיים
 ```
@@ -159,7 +167,7 @@ git commit -m "Update firmware" && git push   # Pages מתעדכן אוטומט�
 
 ```bash
 mkdir -p /tmp/flasher-build && cd /tmp/flasher-build
-npm init -y && npm install esptool-js@0.7.0
+npm init -y && npm install esptool-js@0.7.0 crypto-js@4.2.0 esbuild@0.24.0
 cp /path/to/Clothesline-Control/release/flasher-entry.js .
 npx esbuild flasher-entry.js --bundle --format=iife --platform=browser \
   --target=es2020 --minify --outfile=clothesline-flasher-bundle.min.js
@@ -171,7 +179,7 @@ cp clothesline-flasher-bundle.min.js /path/to/Clothesline-Control/docs/
 כל הקבועים (פינים, סף זרם, זמנים, פרטי Wi-Fi, פולריות כיוון) מרוכזים בראש
 `src/main.cpp`. רוב ההגנות ניתנות לשינוי גם ללא צריבה מחדש, דרך פאנל
 "הגדרות מתקדמות" בממשק האינטרנט בחלון ה-Wi-Fi הפעיל — **נשמר בזיכרון הפלאש**,
-נשאר אחרי ניתוק חשמל. אם לא נשמר עדיין דבר (לוח חדש/מיד אחרי צריבה), הבקר
+נשאר אחרי ניתוק חשמל (אבל נמחק בצריבה מחדש — מהאתר או מ-`flash.bat`). אם לא נשמר עדיין דבר (לוח חדש/מיד אחרי צריבה), הבקר
 משתמש בערכי ברירת המחדל הצרובים למטה:
 
 | הגדרה | ברירת מחדל | טווח |

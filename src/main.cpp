@@ -98,6 +98,12 @@
  * does not depend on Wi-Fi at all, so this has no effect on it.
  */
 
+// ── Firmware version ─────────────────────────────────────────────────────
+// Shown in the web UI and on serial, so the version actually running on a
+// board can be checked. Bump on every release, and set the same value as
+// FW_VERSION in docs/fw-data.js.
+const char* FW_VERSION = "2026-10-19";
+
 // ── Wi-Fi ────────────────────────────────────────────────────────────────
 const char* AP_SSID = "Clothesline-Control";
 const char* AP_PASSWORD = "clothesline";
@@ -270,7 +276,8 @@ summary { cursor: pointer; font-weight: bold; padding: 10px 0; }
 מצב: <b id="state">טוען...</b><br>
 זרם: <b id="current">-</b> A<br>
 כיוון מבוקש: <b id="direction">-</b><br>
-ניסיונות שחרור: <b id="attempts">-</b>
+ניסיונות שחרור: <b id="attempts">-</b><br>
+<span style="font-size:12px;color:#555;">גרסת קושחה: <span id="version">-</span></span>
 </div>
 
 <div class="note">המנוע פועל תמיד במהירות מלאה (100%) — אין אפשרות להגדיר מהירות נמוכה יותר.</div>
@@ -335,6 +342,7 @@ function updateStatus() {
       document.getElementById('current').innerText = data.current;
       document.getElementById('direction').innerText = data.direction;
       document.getElementById('attempts').innerText = data.attempts;
+      document.getElementById('version').innerText = data.version;
     });
 }
 
@@ -559,11 +567,12 @@ const char* stateText() {
 
 void buildStatusJson(char* buf, size_t bufSize) {
   snprintf(buf, bufSize,
-    "{\"state\":\"%s\",\"current\":%.2f,\"direction\":\"%s\",\"attempts\":%u}",
+    "{\"state\":\"%s\",\"current\":%.2f,\"direction\":\"%s\",\"attempts\":%u,\"version\":\"%s\"}",
     stateText(),
     filteredCurrentA,
     requestedForward ? "קדימה" : "אחורה",
-    (unsigned)recoveryAttempts
+    (unsigned)recoveryAttempts,
+    FW_VERSION
   );
 }
 
@@ -686,7 +695,7 @@ void handleRoot() {
 }
 
 void handleStatus() {
-  char json[192];
+  char json[256];
   buildStatusJson(json, sizeof(json));
   server.sendHeader("Cache-Control", "no-store");
   server.send(200, "application/json", json);
@@ -792,7 +801,7 @@ void handleSet() {
     }
   }
 
-  char json[192];
+  char json[256];
   buildStatusJson(json, sizeof(json));
   server.send(200, "application/json", json);
 }
@@ -836,6 +845,9 @@ void setup() {
   server.begin();
 
   Serial.println();
+  Serial.print("Firmware version: ");
+  Serial.println(FW_VERSION);
+  Serial.printf("Reverse time: %lu ms\n", (unsigned long)reverseTimeMs);
   Serial.println("WiFi AP started");
   Serial.print("SSID: ");
   Serial.println(AP_SSID);

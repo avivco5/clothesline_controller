@@ -340,12 +340,16 @@
         <span class="spec-value">NodeMCU v1.0 (ESP-12E)</span>
       </div>
       <div class="spec-row">
+        <span class="spec-label">גרסת קושחה</span>
+        <span class="spec-value" id="fwVersion">טוען…</span>
+      </div>
+      <div class="spec-row">
         <span class="spec-label">קובץ קושחה</span>
         <span class="spec-value">firmware.bin</span>
       </div>
       <div class="spec-row">
         <span class="spec-label">גודל</span>
-        <span class="spec-value">320,720 bytes (~313KB)</span>
+        <span class="spec-value" id="fwSize">טוען…</span>
       </div>
       <div class="spec-row">
         <span class="spec-label">כתובת צריבה</span>
@@ -374,6 +378,7 @@
       <li><b>ודאו</b> שהעמוד הזה פתוח ב-Chrome או Edge — לא Firefox או Safari, ולא בנייד.</li>
       <li>לחצו <b>"התקן קושחה"</b> למעלה, ובחלון שנפתח בחרו את היציאה הטורית — לרוב עם השם <code>Silicon Labs CP210x</code>.</li>
       <li>המתינו לסיום הצריבה. אל תנתקו את הכבל עד שמופיעה הודעת סיום.</li>
+      <li>הצריבה <b>מוחקת את כל הזיכרון</b> של הלוח קודם — כולל קושחה ישנה והגדרות שנשמרו בממשק. אחרי הצריבה הבקר עולה עם ערכי ברירת המחדל, וגרסת הקושחה מוצגת בממשק בכתובת למטה.</li>
     </ol>
   </section>
 
@@ -401,7 +406,25 @@
 
 </div>
 
-<script src="fw-data.js"></script>
+<script>
+  // Load the firmware with a cache-buster so the browser can never hand back
+  // an older fw-data.js than what's published.
+  (function () {
+    var s = document.createElement('script');
+    s.src = 'fw-data.js?t=' + Date.now();
+    s.onload = function () {
+      document.getElementById('fwVersion').textContent =
+        typeof FW_VERSION !== 'undefined' ? FW_VERSION : 'לא ידוע';
+      var size = Math.floor(FW_BASE64.length * 3 / 4) - (FW_BASE64.match(/=*$/)[0].length);
+      document.getElementById('fwSize').textContent =
+        size.toLocaleString('en-US') + ' bytes (~' + Math.round(size / 1024) + 'KB)';
+    };
+    s.onerror = function () {
+      document.getElementById('fwVersion').textContent = 'שגיאה בטעינת הקושחה — רענן את הדף';
+    };
+    document.body.appendChild(s);
+  })();
+</script>
 <script src="clothesline-flasher-bundle.min.js"></script>
 <script>
   (function () {
@@ -436,9 +459,9 @@
 
     var stateLabels = {
       connecting: 'מתחבר ללוח…',
-      writing: 'צורב… אל תנתקו את הכבל',
+      writing: 'מוחק את הזיכרון וצורב (המחיקה לוקחת עד חצי דקה)… אל תנתקו את הכבל',
       resetting: 'מפעיל מחדש את הלוח…',
-      done: 'הצריבה הושלמה בהצלחה'
+      done: 'הצריבה הושלמה ואומתה (MD5) בהצלחה'
     };
 
     btn.addEventListener('click', async function () {
@@ -456,6 +479,9 @@
       }
 
       try {
+        if (typeof FW_BASE64 === 'undefined') {
+          throw new Error('הקושחה לא נטענה — רענן את הדף ונסה שוב');
+        }
         var firmwareBytes = base64ToBytes(FW_BASE64);
         await window.ClotheslineFlasher.flashFirmware(firmwareBytes, function (ev) {
           if (ev.type === 'log') {
