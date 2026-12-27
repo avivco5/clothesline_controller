@@ -1,0 +1,10 @@
+# Pair-specific firmware and build output stay local.
+*.bin
+*.elf
+*.hex
+*.zip
+*.exe
+firmware-manifest.json
+pair_key.h
+__pycache__/
+*.pyc
